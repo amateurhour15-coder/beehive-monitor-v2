@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>{{ hive_name }}</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: sans-serif; margin: 2em; }
+        .section { margin-bottom: 2em; }
+        .alarm { color: red; font-weight: bold; }
+        .settings label { display: block; margin-top: 1em; }
+        .settings input[type="text"], .settings input[type="number"] { width: 20em; }
+    </style>
+</head>
+<body>
+<h1>{{ hive_name }}</h1>
+{% if not sensor_available %}
+<div class="alarm">Warning: Sensors not connected. Displaying historical data and settings only.</div>
+{% endif %}
+
+<div class="section">
+    <canvas id="weightChart" width="600" height="300"></canvas>
+    <canvas id="tempInChart" width="600" height="300"></canvas>
+    <canvas id="humInChart" width="600" height="300"></canvas>
+    <canvas id="tempOutChart" width="600" height="300"></canvas>
+    <canvas id="humOutChart" width="600" height="300"></canvas>
+    <canvas id="pressInChart" width="600" height="300"></canvas>
+    <canvas id="pressOutChart" width="600" height="300"></canvas>
+    <canvas id="allDataChart" width="600" height="300"></canvas>
+</div>
+
+<div class="section settings">
+    <h2>Settings</h2>
+    <form id="settingsForm">
+        <label>Hive name: <input type="text" name="hive_name"></label>
+        <label>Logging rate (sec): <input type="number" name="log_rate"></label>
+        <label>Disable alarms: <input type="checkbox" name="disable_alarm"></label>
+
+        <h3>Swarm Detection</h3>
+        <label>Enable: <input type="checkbox" name="swarm_alarm_enabled"></label>
+        <label>Minimum weight decrease (kg): <input type="number" step="0.1" name="swarm_weight_change"></label>
+        <label>Change over period (sec): <input type="number" name="swarm_period"></label>
+
+        <h3>Honey Super Detection</h3>
+        <label>Enable: <input type="checkbox" name="super_alarm_enabled"></label>
+        <label>Zeroise honey super (kg): <input type="number" step="0.1" name="super_zero"></label>
+        <label>Alarm weight (kg): <input type="number" step="0.1" name="super_alarm_weight"></label>
+
+        <h3>Email Settings</h3>
+        <label>Sender address: <input type="text" name="sender_email"></label>
+        <label>Recipient address: <input type="text" name="recipient_email"></label>
+        <label>SMTP server: <input type="text" name="smtp_server"></label>
+        <label>SMTP port: <input type="number" name="smtp_port"></label>
+        <label>SMTP password: <input type="text" name="smtp_password"></label>
+        <button type="submit">Save Settings</button>
+    </form>
+</div>
+
+<div class="section">
+    <button onclick="testAlarm('swarm')">Test Swarm Alarm Email</button>
+    <button onclick="testAlarm('super')">Test Honey Super Alarm Email</button>
+</div>
+
+<script>
+let charts = {};
+
+function loadData() {
+    fetch('/data')
+      .then(res => res.json())
+      .then(data => {
+        const labels = data.map(e => e.timestamp);
+        charts.weight = new Chart(weightChart, { type:'line', data:{labels, datasets:[
+          {label:'Weight', data:data.map(e=>e.weight), borderColor:'blue'}
+        ]}});
+        charts.tempIn = new Chart(tempInChart, { type:'line', data:{labels, datasets:[
+          {label:'Inside Temp', data:data.map(e=>e.temp_in), borderColor:'red'}
+        ]}});
+        charts.humIn = new Chart(humInChart, { type:'line', data:{labels, datasets:[
+          {label:'Inside Humidity', data:data.map(e=>e.hum_in), borderColor:'green'}
+        ]}});
+        charts.tempOut = new Chart(tempOutChart, { type:'line', data:{labels, datasets:[
+          {label:'Outside Temp', data:data.map(e=>e.temp_out), borderColor:'orange'}
+        ]}});
+        charts.humOut = new Chart(humOutChart, { type:'line', data:{labels, datasets:[
+          {label:'Outside Humidity', data:data.map(e=>e.hum_out), borderColor:'purple'}
+        ]}});
+        charts.pressIn = new Chart(pressInChart, { type:'line', data:{labels, datasets:[
+          {label:'Inside Pressure', data:data.map(e=>e.press_in), borderColor:'navy'}
+        ]}});
+        charts.pressOut = new Chart(pressOutChart, { type:'line', data:{labels, datasets:[
+          {label:'Outside Pressure', data:data.map(e=>e.press_out), borderColor:'teal'}
+        ]}});
+        charts.allData = new Chart(allDataChart, { type:'line', data:{labels, datasets:[
+          {label:'Weight', data:data.map(e=>e.weight), borderColor:'blue', fill:false},
+          {label:'Inside Temp', data:data.map(e=>e.temp_in), borderColor:'red', fill:false},
+          {label:'Inside Humidity', data:data.map(e=>e.hum_in), borderColor:'green', fill:false},
+          {label:'Outside Temp', data:data.map(e=>e.temp_out), borderColor:'orange', fill:false},
+          {label:'Outside Humidity', data:data.map(e=>e.hum_out), borderColor:'purple', fill:false},
+          {label:'Inside Pressure', data:data.map(e=>e.press_in), borderColor:'navy', fill:false},
+          {label:'Outside Pressure', data:data.map(e=>e.press_out), borderColor:'teal', fill:false}
+        ]}});
+      });
+}
+
+function loadSettings() {
+    fetch('/settings')
+      .then(res => res.json())
+      .then(settings => {
+        for (let k in settings) {
+            let el = document.querySelector('[name="'+k+'"]');
+            if (!el) continue;
+            if (el.type === "checkbox") el.checked = (settings[k] == "1" || settings[k] === 1);
+            else el.value = settings[k];
+        }
+      });
+}
+
+document.getElementById("settingsForm").onsubmit = function(e) {
+    e.preventDefault();
+    let form = e.target;
+    let data = {};
+    for (let el of form.elements) {
+        if (!el.name) continue;
+        if (el.type === "checkbox") data[el.name] = el.checked ? 1 : 0;
+        else data[el.name] = el.value;
+    }
+    fetch('/settings', {
+        method: "POST",
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(data)
+    }).then(() => alert("Settings saved!"));
+};
+
+function testAlarm(type) {
+    fetch('/alarms', {
+        method: "POST",
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({type})
+    }).then(() => alert("Alarm email sent!"));
+}
+
+loadData();
+loadSettings();
+</script>
+</body>
+</html>
